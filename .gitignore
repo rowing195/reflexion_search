@@ -1,0 +1,12 @@
+# 金鑰與敏感資訊 — 絕對不要移除這行
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# 執行時產生的檔案
+*.log
+search_results_*.json
