@@ -8,7 +8,7 @@
 
 *基於 LangGraph、LangChain 與多搜尋引擎驅動的自主反思搜尋 Agent*
 
-[![Python](https://img.shields.io/badge/Python-3.10+-3776AB.svg?style=flat&logo=Python&logoColor=white)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/Python-3.11+-3776AB.svg?style=flat&logo=Python&logoColor=white)](https://www.python.org/)
 [![LangChain](https://img.shields.io/badge/LangChain-Core-1C3C3C.svg?style=flat&logo=LangChain&logoColor=white)](https://www.langchain.com/)
 [![LangGraph](https://img.shields.io/badge/LangGraph-StateGraph-FF4B4B.svg?style=flat&logo=LangChain&logoColor=white)](https://www.langchain.com/langgraph)
 [![OpenAI](https://img.shields.io/badge/OpenAI-GPT--4.1-412991.svg?style=flat&logo=OpenAI&logoColor=white)](https://openai.com/)
@@ -74,6 +74,7 @@ flowchart TD
 * **多搜尋引擎降級備援 (Search Fallback)**：優先使用 **Google Custom Search API**，若金鑰失效或失敗則自動切換至 **Brave Search API**。
 * **多 LLM 服務商支援**：同時支援 **OpenAI** 原生 API 與 **OpenRouter** API 端點。
 * **快取機制 (In-Memory Caching)**：內建 `SimpleCache` 支援 TTL 設定，避免短時間內重複搜尋與 LLM 額度浪費。
+* **計算工具**：問題需要計算時，模型會寫 Python 交給 [Monty](https://github.com/pydantic/monty) 沙箱執行（`monty_tool.py`），程式和結果會附在回答後面。沙箱讀不到檔案、網路和環境變數；不能用 numpy、pandas。`.env` 設 `ENABLE_PYTHON_TOOL=0` 可關閉。`python compare_calc.py` 可比較有沒有工具的答對率。
 * **Gradio 互動介面**：提供單次搜尋與多輪深度搜尋雙分頁，支援即時 API 狀態檢查與 JSON 結果匯出。
 
 ---
@@ -85,6 +86,8 @@ reflexion_search/
 ├── reflexion_LangGragh.py   # 主程式（LangGraph StateGraph 引擎）
 ├── reflexion.py             # 舊版程序化 OOP 實作（參見 README_old.md）
 ├── reflexion_simple.py      # 舊版極簡實作（參見 README_old.md）
+├── monty_tool.py            # run_python 計算工具（Monty 沙箱）
+├── compare_calc.py          # 比較有沒有計算工具的答對率
 ├── requirements.txt         # Python 依賴套件
 ├── .env.example             # 環境變數設定範本
 ├── README.md                # 英文說明文件 (Primary)
@@ -108,7 +111,7 @@ reflexion_search/
 
 ### 前置需求
 
-* **Python 3.10+**
+* **Python 3.11+**
 * **pip** 套件管理工具
 
 ### 安裝步驟

@@ -8,9 +8,12 @@ import requests
 
 from langchain_openai import ChatOpenAI
 from langchain_google_community import GoogleSearchAPIWrapper
+from langchain_core.messages import SystemMessage, ToolMessage
 from langchain_core.prompts import ChatPromptTemplate
 from langgraph.graph import StateGraph, END
 import gradio as gr
+
+from monty_tool import run_python
 
 load_dotenv()
 
@@ -34,6 +37,8 @@ class Config:
     REFLECT_TEMP = 0.7
     MAX_SEARCH_RESULTS = 10
     CACHE_TTL = 3600
+    ENABLE_PYTHON_TOOL = os.getenv("ENABLE_PYTHON_TOOL", "1") != "0"
+    MAX_TOOL_ROUNDS = 3
 
 class SimpleCache:
     def __init__(self, ttl: int = 3600):
@@ -80,7 +85,41 @@ def perform_search(query: str, count: int = 10) -> str:
 
     return "錯誤：未設定有效的 GOOGLE_API_KEY / GOOGLE_CSE_ID 或 BRAVE_API_KEY。"
 
-def run_chain(prompt_template: ChatPromptTemplate, inputs: dict, model_name: str, temp: float) -> str:
+PYTHON_TOOL_HINT = (
+    "If the answer needs a calculation, call run_python and use its result instead of calculating yourself. "
+    "Use only numbers that appear in the query or the search results. If no calculation is needed, do not call it."
+)
+
+def run_with_python(llm, messages: list) -> str:
+    """讓模型在需要計算時呼叫 run_python，並把執行過的程式和結果附在回答後面"""
+    messages = [SystemMessage(PYTHON_TOOL_HINT)] + messages
+    calculations = []
+    for _ in range(Config.MAX_TOOL_ROUNDS):
+        reply = llm.bind_tools([run_python]).invoke(messages)
+        if not reply.tool_calls and not reply.invalid_tool_calls:
+            break
+        messages.append(reply)
+        for call in reply.tool_calls:
+            code = call["args"].get("code")
+            if call["name"] == run_python.name and isinstance(code, str):
+                result = run_python.invoke({"code": code})
+                calculations.append(f"```python\n{code}\n```\n```text\n{result}\n```")
+                logger.info(f"run_python 結果: {result}")
+            else:
+                result = "Error: call run_python with one string argument named code."
+            messages.append(ToolMessage(result, tool_call_id=call["id"]))
+        for call in reply.invalid_tool_calls:
+            messages.append(ToolMessage("Error: the tool arguments were not valid JSON.", tool_call_id=call["id"]))
+    else:
+        # 次數用完，要求模型直接用現有結果回答
+        reply = llm.bind_tools([run_python], tool_choice="none").invoke(messages)
+
+    answer = reply.content.strip()
+    if calculations:
+        answer += "\n\n---\n**計算過程 / Calculations**\n\n" + "\n\n".join(calculations)
+    return answer
+
+def run_chain(prompt_template: ChatPromptTemplate, inputs: dict, model_name: str, temp: float, use_python: bool = False) -> str:
     """極簡 LLM 調用助手，支援 OpenAI 及 OpenRouter"""
     openrouter_key = os.getenv("OPENROUTER_API_KEY")
     openai_key = os.getenv("OPENAI_API_KEY")
@@ -90,6 +129,12 @@ def run_chain(prompt_template: ChatPromptTemplate, inputs: dict, model_name: str
         llm = ChatOpenAI(model=actual_model, openai_api_key=openrouter_key, openai_api_base="https://openrouter.ai/api/v1/", temperature=temp, request_timeout=60)
     else:
         llm = ChatOpenAI(model=model_name, openai_api_key=openai_key, temperature=temp, request_timeout=60)
+
+    if use_python and Config.ENABLE_PYTHON_TOOL:
+        try:
+            return run_with_python(llm, prompt_template.invoke(inputs).to_messages())
+        except Exception as e:
+            logger.warning(f"帶工具的呼叫失敗（模型可能不支援工具），改用不帶工具的方式: {e}")
 
     chain = prompt_template | llm
     return chain.invoke(inputs).content.strip()
@@ -175,7 +220,7 @@ def search_node(state: SearchState) -> Dict[str, Any]:
 def reflect_node(state: SearchState) -> Dict[str, Any]:
     """Node 2: 反思分析"""
     if state.get("should_stop"): return {}
-    reflection = run_chain(P_REFLECT, {"query": state["current_query"], "processed_search_result": state["processed_search_result"]}, Config.REFLECTION_MODEL, Config.REFLECT_TEMP)
+    reflection = run_chain(P_REFLECT, {"query": state["current_query"], "processed_search_result": state["processed_search_result"]}, Config.REFLECTION_MODEL, Config.REFLECT_TEMP, use_python=True)
     history = list(state["search_history"])
     if history: history[-1]["reflection"] = reflection
     return {"reflection": reflection, "search_history": history}
@@ -195,7 +240,7 @@ def summarize_node(state: SearchState) -> Dict[str, Any]:
         ans = state.get("reflection", "")
     else:
         hist_str = "\n\n".join([f"Round {h['round']}:\nQuery: {h['query']}\nResults: {h['processed_search_result']}\nReflection: {h.get('reflection','')}" for h in state["search_history"]])
-        ans = run_chain(P_SUMMARY, {"original_query": state["original_query"], "search_history": hist_str}, Config.REFLECTION_MODEL, Config.REFLECT_TEMP)
+        ans = run_chain(P_SUMMARY, {"original_query": state["original_query"], "search_history": hist_str}, Config.REFLECTION_MODEL, Config.REFLECT_TEMP, use_python=True)
 
     condensed = run_chain(P_CONDENSED, {"query": state["original_query"], "full_analysis": ans}, Config.REFLECTION_MODEL, Config.REFLECT_TEMP)
     return {"final_answer": ans, "condensed_summary": condensed}

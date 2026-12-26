@@ -4,4 +4,4 @@ langchain-google-community
 langchain-core
 langgraph
 gradio
-
+pydantic-monty>=1.7,<2

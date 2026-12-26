@@ -8,7 +8,7 @@
 
 *An Autonomous Search & Self-Reflection Agent powered by LangGraph, LangChain, and Multi-Search Engines.*
 
-[![Python](https://img.shields.io/badge/Python-3.10+-3776AB.svg?style=flat&logo=Python&logoColor=white)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/Python-3.11+-3776AB.svg?style=flat&logo=Python&logoColor=white)](https://www.python.org/)
 [![LangChain](https://img.shields.io/badge/LangChain-Core-1C3C3C.svg?style=flat&logo=LangChain&logoColor=white)](https://www.langchain.com/)
 [![LangGraph](https://img.shields.io/badge/LangGraph-StateGraph-FF4B4B.svg?style=flat&logo=LangChain&logoColor=white)](https://www.langchain.com/langgraph)
 [![OpenAI](https://img.shields.io/badge/OpenAI-GPT--4.1-412991.svg?style=flat&logo=OpenAI&logoColor=white)](https://openai.com/)
@@ -74,6 +74,7 @@ flowchart TD
 * **Multi-Search Engine Fallback**: Primary integration with **Google Custom Search API**, fallback to **Brave Search API** if primary keys are unavailable or fail.
 * **Multi-LLM Provider**: Flexible support for both **OpenAI** and **OpenRouter** endpoints and models.
 * **In-Memory Caching**: Implements `SimpleCache` with configurable TTL to avoid duplicate search and LLM requests.
+* **Calculation Tool**: When a question needs arithmetic, the model writes Python that runs in the [Monty](https://github.com/pydantic/monty) sandbox (`monty_tool.py`); the code and result are appended to the answer. The sandbox has no access to files, network or environment variables, and no numpy or pandas. Set `ENABLE_PYTHON_TOOL=0` in `.env` to turn it off. Run `python compare_calc.py` to compare accuracy with and without it.
 * **Gradio Web Interface**: Interactive single-search and multi-round iterative search interface with real-time status diagnostics and JSON result exports.
 
 ---
@@ -85,6 +86,8 @@ reflexion_search/
 ├── reflexion_LangGragh.py   # Primary entry point (LangGraph StateGraph Engine)
 ├── reflexion.py             # Procedural OOP version (See README_old.md)
 ├── reflexion_simple.py      # Minimalist baseline (See README_old.md)
+├── monty_tool.py            # run_python calculation tool (Monty sandbox)
+├── compare_calc.py          # Accuracy comparison with and without the tool
 ├── requirements.txt         # Python dependencies
 ├── .env.example             # Environment variable template
 ├── README.md                # English Documentation (Primary)
@@ -108,7 +111,7 @@ reflexion_search/
 
 ### Prerequisites
 
-* **Python 3.10+**
+* **Python 3.11+**
 * **pip** package manager
 
 ### Installation
