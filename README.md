@@ -73,6 +73,7 @@ flowchart TD
 * **Smart Early-Stopping**: Automatically terminates search loops when reflection deems data sufficient, reducing latency and token costs.
 * **Multi-Search Engine Fallback**: Primary integration with **Google Custom Search API**, fallback to **Brave Search API** if primary keys are unavailable or fail.
 * **Multi-LLM Provider**: Flexible support for both **OpenAI** and **OpenRouter** endpoints and models.
+* **Full Page Reading**: Each round reads the text of the top 3 search results through [Jina Reader](https://r.jina.ai) (`page_reader.py`, no key needed) and falls back to snippets when a page cannot be read. Page URLs are sent to Jina. Set `READ_PAGES` in `.env` to change the number of pages, or `0` to turn it off.
 * **In-Memory Caching**: Implements `SimpleCache` with configurable TTL to avoid duplicate search and LLM requests.
 * **Gradio Web Interface**: Interactive single-search and multi-round iterative search interface with real-time status diagnostics and JSON result exports.
 
@@ -83,6 +84,7 @@ flowchart TD
 ```sh
 reflexion_search/
 ├── reflexion_LangGragh.py   # Primary entry point (LangGraph StateGraph Engine)
+├── page_reader.py           # Reads the text of search result pages (Jina Reader)
 ├── reflexion.py             # Procedural OOP version (See README_old.md)
 ├── reflexion_simple.py      # Minimalist baseline (See README_old.md)
 ├── requirements.txt         # Python dependencies

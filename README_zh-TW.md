@@ -73,6 +73,7 @@ flowchart TD
 * **智慧早停機制 (Smart Early-Stopping)**：當反思節點判定「資料已充分」時，自動提前中止搜尋迴圈，顯著降低 API 成本與回應延遲。
 * **多搜尋引擎降級備援 (Search Fallback)**：優先使用 **Google Custom Search API**，若金鑰失效或失敗則自動切換至 **Brave Search API**。
 * **多 LLM 服務商支援**：同時支援 **OpenAI** 原生 API 與 **OpenRouter** API 端點。
+* **讀取網頁內文**：每輪用 [Jina Reader](https://r.jina.ai) 讀前 3 個搜尋結果的內文（`page_reader.py`，不用金鑰），讀不到就只用摘要。網址會送到 Jina。`.env` 的 `READ_PAGES` 可改篇數，設 `0` 關閉。
 * **快取機制 (In-Memory Caching)**：內建 `SimpleCache` 支援 TTL 設定，避免短時間內重複搜尋與 LLM 額度浪費。
 * **Gradio 互動介面**：提供單次搜尋與多輪深度搜尋雙分頁，支援即時 API 狀態檢查與 JSON 結果匯出。
 
@@ -83,6 +84,7 @@ flowchart TD
 ```sh
 reflexion_search/
 ├── reflexion_LangGragh.py   # 主程式（LangGraph StateGraph 引擎）
+├── page_reader.py           # 讀取搜尋結果的網頁內文（Jina Reader）
 ├── reflexion.py             # 舊版程序化 OOP 實作（參見 README_old.md）
 ├── reflexion_simple.py      # 舊版極簡實作（參見 README_old.md）
 ├── requirements.txt         # Python 依賴套件

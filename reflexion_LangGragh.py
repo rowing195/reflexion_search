@@ -12,6 +12,8 @@ from langchain_core.prompts import ChatPromptTemplate
 from langgraph.graph import StateGraph, END
 import gradio as gr
 
+from page_reader import add_page_text
+
 load_dotenv()
 
 logging.basicConfig(
@@ -33,6 +35,7 @@ class Config:
     SEARCH_TEMP = 0.3
     REFLECT_TEMP = 0.7
     MAX_SEARCH_RESULTS = 10
+    READ_PAGES = int(os.getenv("READ_PAGES", "3"))
     CACHE_TTL = 3600
 
 class SimpleCache:
@@ -56,11 +59,18 @@ cache = SimpleCache(ttl=Config.CACHE_TTL)
 
 # ------------------ 工具與 Helper ------------------ #
 
+def format_results(items: List[tuple]) -> str:
+    """把 (標題, 摘要, 連結) 排成給模型看的文字"""
+    if not items:
+        return "未找到相關搜尋結果。"
+    return "\n\n".join([f"【{title}】\n摘要：{snippet}\n連結：{url}" for title, snippet, url in items])
+
 def perform_search(query: str, count: int = 10) -> str:
     """自動調用 Google 或 Brave Search API"""
     if os.getenv("GOOGLE_API_KEY") and os.getenv("GOOGLE_CSE_ID"):
         try:
-            return GoogleSearchAPIWrapper(k=count).run(query)
+            results = GoogleSearchAPIWrapper().results(query, num_results=count)
+            return format_results([(r["title"], r.get("snippet", ""), r["link"]) for r in results if "link" in r])
         except Exception as e:
             logger.warning(f"Google 搜尋失敗，嘗試 Brave: {e}")
 
@@ -72,9 +82,7 @@ def perform_search(query: str, count: int = 10) -> str:
             res = requests.get(url, headers=headers, params={"q": query, "count": count}, timeout=10)
             if res.status_code == 200:
                 web_results = res.json().get("web", {}).get("results", [])
-                if not web_results:
-                    return "未找到相關搜尋結果。"
-                return "\n\n".join([f"【{item.get('title','')}】\n摘要：{item.get('description','')}\n連結：{item.get('url','')}" for item in web_results])
+                return format_results([(item.get("title", ""), item.get("description", ""), item.get("url", "")) for item in web_results])
         except Exception as e:
             return f"Brave 搜尋執行失敗: {e}"
 
@@ -165,7 +173,7 @@ def search_node(state: SearchState) -> Dict[str, Any]:
     if cached:
         raw_res, proc_res = cached["raw"], cached["proc"]
     else:
-        raw_res = perform_search(query, count=Config.MAX_SEARCH_RESULTS)
+        raw_res = add_page_text(perform_search(query, count=Config.MAX_SEARCH_RESULTS), Config.READ_PAGES)
         proc_res = run_chain(P_SEARCH, {"query": query, "raw_search_result": raw_res}, Config.SEARCH_PROCESSOR_MODEL, Config.SEARCH_TEMP)
         cache.set(f"search_{query}", {"raw": raw_res, "proc": proc_res})
 
