@@ -6,13 +6,12 @@ from datetime import datetime
 from dotenv import load_dotenv
 import requests
 
+from page_reader import add_page_text
 from langchain_openai import ChatOpenAI
 from langchain_google_community import GoogleSearchAPIWrapper
 from langchain_core.prompts import ChatPromptTemplate
 from langgraph.graph import StateGraph, END
 import gradio as gr
-
-from page_reader import add_page_text
 
 load_dotenv()
 
@@ -32,10 +31,10 @@ logger = logging.getLogger(__name__)
 class Config:
     SEARCH_PROCESSOR_MODEL = os.getenv("SEARCH_PROCESSOR_MODEL", "gpt-4.1")
     REFLECTION_MODEL = os.getenv("REFLECTION_MODEL", "gpt-4.1-mini")
+    READ_PAGES = int(os.getenv("READ_PAGES", "3"))
     SEARCH_TEMP = 0.3
     REFLECT_TEMP = 0.7
     MAX_SEARCH_RESULTS = 10
-    READ_PAGES = int(os.getenv("READ_PAGES", "3"))
     CACHE_TTL = 3600
 
 class SimpleCache:
