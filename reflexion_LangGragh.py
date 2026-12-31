@@ -33,9 +33,9 @@ class Config:
     REFLECTION_MODEL = os.getenv("REFLECTION_MODEL", "gpt-4.1-mini")
     SEARCH_TEMP = 0.3
     REFLECT_TEMP = 0.7
+    PLAN_QUERIES = int(os.getenv("PLAN_QUERIES", "3"))  # 第一輪最多拆成幾個查詢同時搜；1 = 不拆
     MAX_SEARCH_RESULTS = 10
     CACHE_TTL = 3600
-    PLAN_QUERIES = int(os.getenv("PLAN_QUERIES", "3"))  # 第一輪最多拆成幾個查詢同時搜；1 = 不拆
 
 class SimpleCache:
     def __init__(self, ttl: int = 3600):
