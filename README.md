@@ -56,7 +56,8 @@ The primary implementation (`reflexion_LangGragh.py`) is powered by **LangGraph*
 
 ```mermaid
 flowchart TD
-    Start([User Input Query]) --> SearchNode[1. Search Node<br/>Google / Brave Search API]
+    Start([User Input Query]) --> PlanNode[0. Plan Node<br/>Split question into up to 3 queries]
+    PlanNode --> SearchNode[1. Search Node<br/>Queries of a round run in parallel]
     SearchNode --> ReflectNode[2. Reflect Node<br/>Analysis & Source Verification]
     ReflectNode --> Condition{Data Sufficient OR<br/>Max Iterations Reached?}
     Condition -- No --> RefineNode[3. Refine Query Node<br/>Generate Improved Query]
@@ -69,6 +70,7 @@ flowchart TD
 
 ## 🚀 Key Features
 
+* **Plan, Then Search in Parallel**: In iterative search, round 1 splits the question into up to 3 non-overlapping queries and runs them at the same time; later rounds each fill one gap. Set `PLAN_QUERIES` in `.env` to change the limit, or `1` to turn splitting off. Run `python compare_plan.py "question"` to compare both.
 * **LangGraph Engine**: Graph-based state machine with clear node boundaries and cyclic query refinement.
 * **Smart Early-Stopping**: Automatically terminates search loops when reflection deems data sufficient, reducing latency and token costs.
 * **Multi-Search Engine Fallback**: Primary integration with **Google Custom Search API**, fallback to **Brave Search API** if primary keys are unavailable or fail.

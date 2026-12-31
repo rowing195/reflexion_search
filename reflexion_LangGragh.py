@@ -1,6 +1,7 @@
 import os
 import json
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, Any, Optional, List, TypedDict
 from datetime import datetime
 from dotenv import load_dotenv
@@ -34,6 +35,7 @@ class Config:
     REFLECT_TEMP = 0.7
     MAX_SEARCH_RESULTS = 10
     CACHE_TTL = 3600
+    PLAN_QUERIES = int(os.getenv("PLAN_QUERIES", "3"))  # 第一輪最多拆成幾個查詢同時搜；1 = 不拆
 
 class SimpleCache:
     def __init__(self, ttl: int = 3600):
@@ -97,6 +99,17 @@ def run_chain(prompt_template: ChatPromptTemplate, inputs: dict, model_name: str
 
 # ------------------ Prompts 模板 ------------------ #
 
+P_PLAN = ChatPromptTemplate.from_template("""
+You plan web research. Today is {today}.
+Question: {query}
+Split the question into the parts that must each be answered, and write one web search query per part.
+Rules:
+- At most {max_queries} queries. Use fewer if the question is simple; a single fact needs only one.
+- Queries must not overlap. Each must make sense alone, so repeat the subject's name in every query.
+- Use the SAME LANGUAGE as the question. Add a year only if the question depends on recent information.
+Output only the queries, one per line, each line starting with "- ".
+""")
+
 P_SEARCH = ChatPromptTemplate.from_template("""
 You are a multilingual search result analyst. Transform raw Google/Brave search results into a well-organized format.
 MUST respond in the SAME LANGUAGE as original query.
@@ -119,6 +132,8 @@ Generate ONE improved search query in the SAME LANGUAGE as query based on gaps f
 Original: {query}
 Processed: {processed_search_result}
 Reflection: {reflection}
+Already searched (do not repeat):
+{seen_queries}
 Generate ONE specific query string only:
 """)
 
@@ -142,6 +157,7 @@ Concise summary:
 class SearchState(TypedDict):
     original_query: str
     current_query: str
+    pending_queries: List[str]
     search_history: List[dict]
     seen_queries: List[str]
     raw_search_result: str
@@ -154,13 +170,30 @@ class SearchState(TypedDict):
     is_single_search: bool
     should_stop: bool
 
-def search_node(state: SearchState) -> Dict[str, Any]:
-    """Node 1: 搜尋與資料整理"""
-    query = state["current_query"]
-    iter_num = state["iteration"] + 1
-    if not query or len(query) > 500:
-        return {"should_stop": True}
+def parse_plan(text: str, limit: int) -> List[str]:
+    """取出「- 」開頭的查詢，去掉重複和過長的"""
+    lines = [line.strip() for line in text.splitlines()]
+    queries = [line[2:].strip() for line in lines if line.startswith("- ")]
+    return list(dict.fromkeys(q for q in queries if q and len(q) <= 500))[:limit]
 
+def plan_node(state: SearchState) -> Dict[str, Any]:
+    """Node 0: 研究計畫，把問題拆成幾個互不重疊的查詢；拆不出來就照原問題搜"""
+    query = state["original_query"]
+    if state.get("is_single_search") or Config.PLAN_QUERIES <= 1 or len(query) > 500:
+        return {}
+    try:
+        plan = run_chain(P_PLAN, {"query": query, "max_queries": Config.PLAN_QUERIES, "today": datetime.now().strftime("%Y-%m-%d")}, Config.REFLECTION_MODEL, Config.SEARCH_TEMP)
+    except Exception as e:
+        logger.warning(f"研究計畫產生失敗，改用原問題搜尋: {e}")
+        return {}
+    queries = parse_plan(plan, Config.PLAN_QUERIES)
+    if not queries:
+        return {}
+    logger.info(f"研究計畫: {queries}")
+    return {"pending_queries": queries, "seen_queries": state["seen_queries"] + queries}
+
+def search_one(query: str) -> Dict[str, str]:
+    """搜尋一個查詢並整理結果"""
     cached = cache.get(f"search_{query}")
     if cached:
         raw_res, proc_res = cached["raw"], cached["proc"]
@@ -169,8 +202,34 @@ def search_node(state: SearchState) -> Dict[str, Any]:
         proc_res = run_chain(P_SEARCH, {"query": query, "raw_search_result": raw_res}, Config.SEARCH_PROCESSOR_MODEL, Config.SEARCH_TEMP)
         cache.set(f"search_{query}", {"raw": raw_res, "proc": proc_res})
 
-    history = state["search_history"] + [{"round": iter_num, "query": query, "raw_search_result": raw_res, "processed_search_result": proc_res}]
-    return {"raw_search_result": raw_res, "processed_search_result": proc_res, "search_history": history, "iteration": iter_num}
+    return {"query": query, "raw_search_result": raw_res, "processed_search_result": proc_res}
+
+def search_node(state: SearchState) -> Dict[str, Any]:
+    """Node 1: 搜尋與資料整理，同一輪的查詢同時進行"""
+    queries = [q for q in state["pending_queries"] if q and len(q) <= 500]
+    iter_num = state["iteration"] + 1
+    if not queries:
+        return {"should_stop": True}
+
+    results, error = [], None
+    with ThreadPoolExecutor(max_workers=len(queries)) as pool:
+        for query, job in [(q, pool.submit(search_one, q)) for q in queries]:
+            try:
+                results.append({"round": iter_num, **job.result()})
+            except Exception as e:
+                error = e
+                logger.warning(f"查詢失敗，略過「{query}」: {e}")
+    if not results:
+        raise error
+
+    # 反思要看到目前查到的全部資料，不然第二輪會把第一輪已經查到的當成缺口
+    history = state["search_history"] + results
+    def merge(key: str) -> str:
+        if len(history) == 1:
+            return history[0][key]
+        return "\n\n".join(f"### {h['query']}\n{h[key]}" for h in history)
+
+    return {"raw_search_result": merge("raw_search_result"), "processed_search_result": merge("processed_search_result"), "search_history": history, "iteration": iter_num}
 
 def reflect_node(state: SearchState) -> Dict[str, Any]:
     """Node 2: 反思分析"""
@@ -183,11 +242,12 @@ def reflect_node(state: SearchState) -> Dict[str, Any]:
 def refine_node(state: SearchState) -> Dict[str, Any]:
     """Node 3: 查詢優化"""
     if state.get("should_stop"): return {}
-    new_query = run_chain(P_IMPROVE, {"query": state["current_query"], "processed_search_result": state["processed_search_result"], "reflection": state["reflection"]}, Config.REFLECTION_MODEL, Config.REFLECT_TEMP)
+    new_query = run_chain(P_IMPROVE, {"query": state["current_query"], "processed_search_result": state["processed_search_result"], "reflection": state["reflection"], "seen_queries": "\n".join(state["seen_queries"])}, Config.REFLECTION_MODEL, Config.REFLECT_TEMP)
     seen = list(state.get("seen_queries", []))
     if new_query in seen:
         return {"should_stop": True}
-    return {"current_query": new_query, "seen_queries": seen + [new_query]}
+    # current_query 保持原問題，後面幾輪的反思才不會只對著改寫後的查詢判斷
+    return {"pending_queries": [new_query], "seen_queries": seen + [new_query]}
 
 def summarize_node(state: SearchState) -> Dict[str, Any]:
     """Node 4: 最終總結與濃縮快答"""
@@ -212,12 +272,14 @@ def should_continue(state: SearchState):
 # ------------------ 組裝 StateGraph ------------------ #
 
 workflow = StateGraph(SearchState)
+workflow.add_node("plan", plan_node)
 workflow.add_node("search", search_node)
 workflow.add_node("reflect", reflect_node)
 workflow.add_node("refine", refine_node)
 workflow.add_node("summarize", summarize_node)
 
-workflow.set_entry_point("search")
+workflow.set_entry_point("plan")
+workflow.add_edge("plan", "search")
 workflow.add_edge("search", "reflect")
 workflow.add_conditional_edges("reflect", should_continue, {"summarize": "summarize", "refine": "refine"})
 workflow.add_edge("refine", "search")
@@ -233,7 +295,7 @@ def run_search_workflow(query: str, is_single: bool, max_iter: int = 1):
         return ("Please enter a search query.", "", "", "") if is_single else ("Please enter a search query.", "", "")
 
     init_state: SearchState = {
-        "original_query": query, "current_query": query, "search_history": [], "seen_queries": [query],
+        "original_query": query, "current_query": query, "pending_queries": [query], "search_history": [], "seen_queries": [query],
         "raw_search_result": "", "processed_search_result": "", "reflection": "", "final_answer": "",
         "condensed_summary": "", "iteration": 0, "max_iterations": max_iter, "is_single_search": is_single, "should_stop": False
     }

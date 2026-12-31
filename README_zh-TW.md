@@ -56,7 +56,8 @@
 
 ```mermaid
 flowchart TD
-    Start([使用者輸入查詢]) --> SearchNode[1. 搜尋節點 Search Node<br/>Google / Brave Search API]
+    Start([使用者輸入查詢]) --> PlanNode[0. 計畫節點 Plan Node<br/>把問題拆成最多 3 個查詢]
+    PlanNode --> SearchNode[1. 搜尋節點 Search Node<br/>同一輪的查詢同時搜尋]
     SearchNode --> ReflectNode[2. 反思節點 Reflect Node<br/>來源驗證與缺口分析]
     ReflectNode --> Condition{資訊已充分 或<br/>達到最大迭代次數？}
     Condition -- 否 --> RefineNode[3. 關鍵字優化節點 Refine Node<br/>生成精準搜尋關鍵字]
@@ -69,6 +70,7 @@ flowchart TD
 
 ## 🚀 核心特色
 
+* **先拆問題再同時搜**：多輪搜尋的第一輪會把問題拆成最多 3 個不重疊的查詢同時搜尋，之後每輪只補一個缺口。`.env` 的 `PLAN_QUERIES` 可改上限，設 `1` 就不拆。`python compare_plan.py "問題"` 可比較拆和不拆的差別。
 * **LangGraph 狀態機引擎**：基於 Graph 的狀態驅動設計，節點權責分明，支援靈活的循環控制。
 * **智慧早停機制 (Smart Early-Stopping)**：當反思節點判定「資料已充分」時，自動提前中止搜尋迴圈，顯著降低 API 成本與回應延遲。
 * **多搜尋引擎降級備援 (Search Fallback)**：優先使用 **Google Custom Search API**，若金鑰失效或失敗則自動切換至 **Brave Search API**。

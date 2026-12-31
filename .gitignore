@@ -10,3 +10,4 @@ venv/
 # 執行時產生的檔案
 *.log
 search_results_*.json
+compare_plan_result.md
